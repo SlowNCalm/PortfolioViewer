@@ -129,7 +129,7 @@ analyzer_layout = html.Div(
             style={
                 "maxWidth": "1200px", "margin": "0 auto", "backgroundColor": "rgba(15,23,42,0.9)",
                 "borderRadius": "16px", "boxShadow": "0 20px 40px rgba(0,0,0,0.5)",
-                "border": "1px solid rgba(148,163,184,0.3)", "overflow": "hidden",
+                "border": "1px solid rgba(148,163,184,0.3)",
             },
             children=[
                 # Top bar
@@ -137,12 +137,16 @@ analyzer_layout = html.Div(
                     [
                         dcc.Link("← Home", href="/", style={"color": "#94a3b8", "textDecoration": "none", "fontSize": "14px", "marginRight": "16px"}),
                         html.H1("📈 Live Portfolio Analyzer", style={"margin": "0", "flex": "1", "fontSize": "22px", "fontWeight": "700", "color": "#e5e7eb"}),
-                        html.Div(id="last-updated-label", className="last-updated", children=""),
+                        html.Div(
+                            [html.Span(className="pulse-dot"), html.Span(id="last-updated-label", className="last-updated", children="")],
+                            style={"display": "flex", "alignItems": "center", "gap": "8px"},
+                        ),
                     ],
                     style={
                         "display": "flex", "justifyContent": "space-between", "alignItems": "center",
                         "padding": "14px 20px", "background": "linear-gradient(90deg,#0f172a,#1d4ed8)",
                         "borderBottom": "1px solid rgba(148,163,184,0.4)", "flexWrap": "wrap", "gap": "8px",
+                        "borderRadius": "16px 16px 0 0",
                     },
                 ),
 
@@ -176,6 +180,7 @@ analyzer_layout = html.Div(
                                                     ],
                                                 ),
                                                 html.Div(id="ticker-chips", className="ticker-chips"),
+                                                html.Div(id="ticker-warning", className="ticker-warning"),
                                             ],
                                         ),
 
@@ -217,17 +222,22 @@ analyzer_layout = html.Div(
                                             ],
                                         ),
 
-                                        # View tabs
-                                        dcc.Tabs(
-                                            id="view-tabs", value="percent",
-                                            colors={"border": "#1f2937", "primary": "#22c55e", "background": "#020617"},
-                                            className="view-tabs",
+                                        # View tabs — custom segmented control (dcc.Tabs was leaking
+                                        # its default white-background styling on the selected tab)
+                                        dcc.Store(id="active-view-store", data="percent"),
+                                        html.Div(
+                                            id="view-tab-buttons",
+                                            className="segment-control view-segment-control",
                                             children=[
-                                                dcc.Tab(label="Percent Change (Live)", value="percent"),
-                                                dcc.Tab(label="Relative to SPY", value="relative"),
-                                                dcc.Tab(label="Absolute Price", value="absolute"),
-                                                dcc.Tab(label="Historical (Candles)", value="historical"),
-                                                dcc.Tab(label="Diversification", value="correlation"),
+                                                html.Button(lbl, id={"type": "view-btn", "value": val}, n_clicks=0,
+                                                            className="segment-btn active" if val == "percent" else "segment-btn")
+                                                for lbl, val in [
+                                                    ("Percent Change", "percent"),
+                                                    ("Relative to SPY", "relative"),
+                                                    ("Absolute Price", "absolute"),
+                                                    ("Historical", "historical"),
+                                                    ("Diversification", "correlation"),
+                                                ]
                                             ],
                                         ),
 
@@ -277,7 +287,10 @@ analyzer_layout = html.Div(
                     ],
                 ),
 
-                html.Div("© Jackie Chen", style={"textAlign": "center", "color": "#6b7280", "padding": "10px 0 14px", "fontSize": "12px", "backgroundColor": "#020617", "borderTop": "1px solid rgba(31,41,55,0.8)"}),
+                html.Div(
+                    ["© Jackie Chen", html.Span(" · build v3", className="build-tag")],
+                    style={"textAlign": "center", "color": "#6b7280", "padding": "10px 0 14px", "fontSize": "12px", "backgroundColor": "#020617", "borderTop": "1px solid rgba(31,41,55,0.8)", "borderRadius": "0 0 16px 16px"},
+                ),
             ],
         ),
     ],
@@ -420,6 +433,20 @@ def set_timeline(n_clicks_list, ids, current):
     return selected, classes
 
 
+@app.callback(
+    Output("active-view-store", "data"),
+    Output({"type": "view-btn", "value": ALL}, "className"),
+    Input({"type": "view-btn", "value": ALL}, "n_clicks"),
+    State({"type": "view-btn", "value": ALL}, "id"),
+    State("active-view-store", "data"),
+)
+def set_view(n_clicks_list, ids, current):
+    triggered = ctx.triggered_id
+    selected = triggered["value"] if triggered else (current or "percent")
+    classes = ["segment-btn active" if i["value"] == selected else "segment-btn" for i in ids]
+    return selected, classes
+
+
 # ================================================================
 # DATA FETCH — runs only when tickers/timeline change (or on the
 # 2-minute auto-refresh). Populates raw-data-store. View switches
@@ -428,6 +455,7 @@ def set_timeline(n_clicks_list, ids, current):
 @app.callback(
     Output("raw-data-store", "data"),
     Output("last-updated-label", "children"),
+    Output("ticker-warning", "children"),
     Input("ticker-store", "data"),
     Input("timeline-store", "data"),
     Input("interval-component", "n_intervals"),
@@ -449,7 +477,7 @@ def fetch_raw_data(tickers, timeline, n_intervals):
     try:
         raw = yf.download(download_tickers, period=timeline, interval=interval, group_by="ticker", auto_adjust=False, progress=False)
     except Exception:
-        return {}, "Data unavailable"
+        return {}, "Data unavailable", f"⚠ Couldn't reach the data provider — try again shortly"
 
     is_multi = isinstance(raw.columns, pd.MultiIndex)
     result = {}
@@ -471,7 +499,9 @@ def fetch_raw_data(tickers, timeline, n_intervals):
 
     import datetime
     stamp = datetime.datetime.now().strftime("%-I:%M:%S %p")
-    return result, f"Updated {stamp}"
+    missing = [t for t in tickers if t not in result]
+    warning = f"⚠ No data returned for: {', '.join(missing)} — check the symbol or try again" if missing else ""
+    return result, f"Updated {stamp}", warning
 
 
 def _close_df(raw_data, tickers):
@@ -571,7 +601,7 @@ def _empty_figure(message):
 @app.callback(
     Output("live-graph", "figure"),
     Input("raw-data-store", "data"),
-    Input("view-tabs", "value"),
+    Input("active-view-store", "data"),
     Input("focus-ticker-dropdown", "value"),
     Input("weights-input", "value"),
     Input("log-scale-toggle", "value"),
@@ -620,10 +650,12 @@ def render_graph(raw_data, view, focus_ticker, weights_value, log_scale_value, t
         layout = go.Layout(
             title=f"{focus} — Historical ({timeline})",
             plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
-            yaxis={"title": "Price (USD)", "type": "log" if log_scale else "linear"},
+            yaxis={"title": "Price (USD)", "type": "log" if log_scale else "linear", "gridcolor": "#1f2933", "zerolinecolor": "#334155"},
             xaxis={"gridcolor": "#1f2933", "rangeslider": {"visible": False}},
             hovermode="x unified",
             hoverlabel=dict(bgcolor="#1e293b", font_size=12, font_color="#e5e7eb"),
+            margin=dict(l=60, r=24, t=60, b=48),
+            autosize=True,
         )
         return {"data": [trace], "layout": layout}
 
@@ -686,16 +718,18 @@ def render_graph(raw_data, view, focus_ticker, weights_value, log_scale_value, t
     layout = go.Layout(
         title=f"Portfolio Performance ({view}, {timeline})",
         plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
-        yaxis={"title": yaxis_title, "type": "log" if (log_scale and view == "absolute") else "linear"},
+        yaxis={"title": yaxis_title, "type": "log" if (log_scale and view == "absolute") else "linear", "gridcolor": "#1f2933", "zerolinecolor": "#334155"},
         xaxis={"gridcolor": "#1f2933", "zerolinecolor": "#1f2933"},
         hovermode="x unified",
         hoverlabel=dict(bgcolor="#1e293b", font_size=12, font_color="#e5e7eb"),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        margin=dict(l=60, r=24, t=60, b=48),
+        autosize=True,
     )
     return {"data": traces, "layout": layout}
 
 
-@app.callback(Output("diversification-panel", "style"), Input("view-tabs", "value"))
+@app.callback(Output("diversification-panel", "style"), Input("active-view-store", "data"))
 def toggle_diversification_panel(view):
     base = {"marginBottom": "10px", "gap": "12px", "flexWrap": "wrap"}
     base["display"] = "flex" if view == "correlation" else "none"
@@ -821,7 +855,7 @@ def _build_export_df(tickers, view, timeline, weights_value):
 @app.callback(
     Output("download-csv", "data"),
     Input("download-csv-btn", "n_clicks"),
-    State("view-tabs", "value"),
+    State("active-view-store", "data"),
     State("timeline-store", "data"),
     State("ticker-store", "data"),
     State("weights-input", "value"),
