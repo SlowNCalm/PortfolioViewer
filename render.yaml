@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: portfolio-viewer
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn portfolioOptimization:server
+    envVars:
+      - key: DASH_DEBUG
+        value: "false"
