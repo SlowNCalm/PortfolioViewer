@@ -1,0 +1,236 @@
+/* Launch Analyzer button: extra glow on hover */
+.launch-analyzer-btn:hover {
+  box-shadow: 0 0 28px rgba(34, 197, 94, 0.9), 0 0 56px rgba(34, 197, 94, 0.5), 0 4px 24px rgba(34, 197, 94, 0.35);
+}
+
+/* ---------------------------------------------------------------
+   Global reset — kills the white sliver around the app. Dash's
+   default page wrapper has body margin + white background showing
+   through behind the app's own dark background.
+---------------------------------------------------------------- */
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: #020617;
+}
+#react-entry-point, #_dash-app-content {
+  min-height: 100vh;
+  background-color: #020617;
+}
+* { box-sizing: border-box; }
+
+/* ---------------------------------------------------------------
+   Analyzer layout — desktop: chart + sidebar side by side.
+   Mobile: stacks, controls simplify, chart shrinks.
+---------------------------------------------------------------- */
+.main-row-inner {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.chart-col {
+  flex: 3;
+  min-width: 0;
+  padding-right: 12px;
+  border-right: 1px solid rgba(31,41,55,0.8);
+}
+.sidebar-col {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.field-label.small {
+  margin-top: 10px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #6b7280;
+}
+
+/* Ticker search */
+.ticker-search-block { margin-bottom: 16px; }
+.search-wrap { position: relative; }
+.search-input {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(148,163,184,0.6);
+  background-color: #020617;
+  color: #e5e7eb;
+  font-size: 14px;
+}
+.search-input:focus { outline: 2px solid #22c55e; outline-offset: 1px; }
+
+.suggestions-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: #0f172a;
+  border: 1px solid rgba(148,163,184,0.4);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 24px rgba(0,0,0,0.5);
+}
+.suggestion-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(31,41,55,0.6);
+}
+.suggestion-row:last-child { border-bottom: none; }
+.suggestion-row:hover { background: rgba(34,197,94,0.12); }
+.suggestion-symbol { font-weight: 700; color: #22c55e; white-space: nowrap; }
+.suggestion-name { color: #94a3b8; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggestion-empty { padding: 10px 14px; font-size: 13px; color: #6b7280; }
+
+/* Ticker chips */
+.ticker-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ticker-chip {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 999px;
+  background: rgba(34,197,94,0.12);
+  border: 1px solid rgba(34,197,94,0.4);
+  color: #e5e7eb;
+  font-size: 13px;
+  font-weight: 600;
+}
+.chip-remove {
+  border: none; background: rgba(148,163,184,0.15); color: #e5e7eb;
+  width: 20px; height: 20px; border-radius: 50%; cursor: pointer;
+  font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center;
+}
+.chip-remove:hover { background: rgba(239,68,68,0.5); }
+.chip-empty { font-size: 12px; color: #6b7280; margin-top: 8px; }
+
+/* Controls row: timeline + focus/weights */
+.controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 14px;
+  align-items: flex-start;
+}
+.timeline-block { flex: 1 1 320px; }
+.focus-weights-block { flex: 1 1 260px; }
+
+/* Timeline segmented control — horizontal, like Google/Yahoo Finance */
+.segment-control {
+  display: flex;
+  border: 1px solid rgba(148,163,184,0.35);
+  border-radius: 999px;
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+}
+.segment-btn {
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.segment-btn + .segment-btn { border-left: 1px solid rgba(148,163,184,0.25); }
+.segment-btn.active { background: #22c55e; color: #052e16; }
+.segment-btn:hover:not(.active) { background: rgba(148,163,184,0.12); color: #e5e7eb; }
+
+.dark-dropdown .Select-control, .dark-dropdown .dash-dropdown {
+  background-color: #020617 !important;
+  color: #e5e7eb !important;
+}
+
+.weights-input {
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148,163,184,0.6);
+  background-color: #020617;
+  color: #e5e7eb;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.view-tabs { margin-bottom: 10px; }
+
+.chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.log-toggle { font-size: 12px; color: #9ca3af; }
+.log-toggle input { margin-right: 4px; }
+.csv-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(34,197,94,0.6);
+  background-color: transparent;
+  color: #22c55e;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.csv-btn:hover { background: rgba(34,197,94,0.12); }
+
+.live-graph { height: min(700px, 72vh); background-color: #020617; }
+
+.last-updated { font-size: 11px; color: #93c5fd; opacity: 0.85; white-space: nowrap; }
+
+/* Watchlist */
+.watchlist-box {
+  background-color: #020617;
+  border-radius: 12px;
+  border: 1px solid rgba(31,41,55,0.9);
+  padding: 10px 12px;
+  position: sticky;
+  top: 16px;
+}
+.watchlist-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: #e5e7eb; }
+.wl-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 2px; border-bottom: 1px solid rgba(31,41,55,0.6); font-size: 12px;
+}
+.wl-row:last-child { border-bottom: none; }
+.wl-symbol { font-weight: 700; color: #e5e7eb; }
+.wl-price { color: #cbd5e1; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------
+   Mobile: stack the chart and sidebar, shrink paddings
+---------------------------------------------------------------- */
+@media (max-width: 900px) {
+  .main-row-inner { flex-direction: column; }
+  .chart-col {
+    border-right: none;
+    padding-right: 0;
+    border-bottom: 1px solid rgba(31,41,55,0.8);
+    padding-bottom: 16px;
+    width: 100%;
+  }
+  .sidebar-col { padding-left: 0; width: 100%; }
+  .watchlist-box { position: static; }
+  .live-graph { height: 60vh; }
+  .controls-row { flex-direction: column; gap: 14px; }
+  .segment-btn { padding: 7px 12px; font-size: 12px; }
+  .suggestion-name { display: none; }
+}
+

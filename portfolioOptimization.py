@@ -1,9 +1,10 @@
 # portfolio_app.py
 import os
+import requests
 import yfinance as yf
 import pandas as pd
 import dash
-from dash import Dash, dcc, html, Input, Output, State
+from dash import Dash, dcc, html, Input, Output, State, ALL, ctx
 import plotly.graph_objs as go
 
 # ---------------- DASH APP ----------------
@@ -11,8 +12,14 @@ app = Dash(__name__, suppress_callback_exceptions=True)
 app.title = "Portfolio Analyzer"
 server = app.server
 
-# ---------------- HOME PAGE LAYOUT ----------------
+DEFAULT_TICKERS = ["SPY", "AAPL", "AMZN", "META"]
+
+# ================================================================
+# HOME PAGE LAYOUT (unchanged branding, just relies on the global
+# CSS reset in assets/custom.css to kill the white edge)
+# ================================================================
 home_layout = html.Div(
+    className="app-shell",
     style={
         "minHeight": "100vh",
         "background": "linear-gradient(160deg, #0c0a14 0%, #1a1625 30%, #0f0d18 60%, #050408 100%)",
@@ -21,471 +28,242 @@ home_layout = html.Div(
         "overflowX": "hidden",
     },
     children=[
-        # Subtle grid overlay
         html.Div(
             style={
-                "position": "fixed",
-                "top": 0,
-                "left": 0,
-                "right": 0,
-                "bottom": "0",
+                "position": "fixed", "top": 0, "left": 0, "right": 0, "bottom": "0",
                 "backgroundImage": "linear-gradient(rgba(34,197,94,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(34,197,94,0.03) 1px, transparent 1px)",
-                "backgroundSize": "48px 48px",
-                "pointerEvents": "none",
+                "backgroundSize": "48px 48px", "pointerEvents": "none",
             },
         ),
         html.Div(
-            style={
-                "position": "relative",
-                "maxWidth": "1000px",
-                "margin": "0 auto",
-                "padding": "48px 24px 64px",
-                "textAlign": "center",
-            },
+            style={"position": "relative", "maxWidth": "1000px", "margin": "0 auto", "padding": "48px 24px 64px", "textAlign": "center"},
             children=[
-                # Logo / branding
                 html.Div(
-                    style={
-                        "marginBottom": "12px",
-                        "fontSize": "14px",
-                        "fontWeight": "600",
-                        "letterSpacing": "0.2em",
-                        "color": "#22c55e",
-                        "textTransform": "uppercase",
-                    },
+                    style={"marginBottom": "12px", "fontSize": "14px", "fontWeight": "600", "letterSpacing": "0.2em", "color": "#22c55e", "textTransform": "uppercase"},
                     children="Portfolio Tools",
                 ),
                 html.H1(
                     "Compare. Weigh. Export.",
                     style={
-                        "fontSize": "clamp(2.5rem, 6vw, 4rem)",
-                        "fontWeight": "800",
-                        "lineHeight": "1.1",
-                        "margin": "0 0 16px",
+                        "fontSize": "clamp(2.5rem, 6vw, 4rem)", "fontWeight": "800", "lineHeight": "1.1", "margin": "0 0 16px",
                         "background": "linear-gradient(135deg, #ffffff 0%, #94a3b8 100%)",
-                        "WebkitBackgroundClip": "text",
-                        "WebkitTextFillColor": "transparent",
-                        "backgroundClip": "text",
+                        "WebkitBackgroundClip": "text", "WebkitTextFillColor": "transparent", "backgroundClip": "text",
                     },
                 ),
                 html.P(
-                    "Live portfolio analyzer with custom tickers, weighted returns, and CSV export — no login required.",
-                    style={
-                        "fontSize": "1.125rem",
-                        "color": "#94a3b8",
-                        "maxWidth": "520px",
-                        "margin": "0 auto 40px",
-                        "lineHeight": "1.6",
-                    },
+                    "Live portfolio analyzer with ticker search, weighted returns, candlestick drill-down, and CSV export.",
+                    style={"fontSize": "1.125rem", "color": "#94a3b8", "maxWidth": "540px", "margin": "0 auto 40px", "lineHeight": "1.6"},
                 ),
-                # Primary CTA
                 dcc.Link(
-                    href="/analyzer",
-                    style={"textDecoration": "none"},
+                    href="/analyzer", style={"textDecoration": "none"},
                     children=html.Button(
-                        "Launch Analyzer",
-                        className="launch-analyzer-btn",
+                        "Launch Analyzer", className="launch-analyzer-btn",
                         style={
-                            "padding": "16px 40px",
-                            "fontSize": "16px",
-                            "fontWeight": "600",
-                            "border": "none",
-                            "borderRadius": "12px",
-                            "cursor": "pointer",
-                            "background": "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)",
-                            "color": "#0f172a",
+                            "padding": "16px 40px", "fontSize": "16px", "fontWeight": "600", "border": "none",
+                            "borderRadius": "12px", "cursor": "pointer",
+                            "background": "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)", "color": "#0f172a",
                             "boxShadow": "0 0 20px rgba(34,197,94,0.6), 0 0 40px rgba(34,197,94,0.4), 0 4px 24px rgba(34,197,94,0.35)",
                         },
                     ),
                 ),
-                # Feature cards
                 html.Div(
-                    style={
-                        "display": "grid",
-                        "gridTemplateColumns": "repeat(auto-fit, minmax(200px, 1fr))",
-                        "gap": "20px",
-                        "marginTop": "64px",
-                        "textAlign": "left",
-                    },
+                    className="feature-grid",
+                    style={"display": "grid", "gridTemplateColumns": "repeat(auto-fit, minmax(200px, 1fr))", "gap": "20px", "marginTop": "64px", "textAlign": "left"},
                     children=[
                         html.Div(
-                            style={
-                                "padding": "20px",
-                                "borderRadius": "12px",
-                                "border": "1px solid rgba(148,163,184,0.2)",
-                                "backgroundColor": "rgba(15,23,42,0.5)",
-                            },
+                            style={"padding": "20px", "borderRadius": "12px", "border": "1px solid rgba(148,163,184,0.2)", "backgroundColor": "rgba(15,23,42,0.5)"},
                             children=[
-                                html.Div("📈", style={"fontSize": "24px", "marginBottom": "8px"}),
-                                html.Div("Compare tickers", style={"fontWeight": "600", "color": "#e5e7eb", "marginBottom": "4px"}),
-                                html.Div("Multiple symbols, percent or relative to SPY.", style={"fontSize": "13px", "color": "#94a3b8"}),
+                                html.Div("🔎", style={"fontSize": "24px", "marginBottom": "8px"}),
+                                html.Div("Search-to-add tickers", style={"fontWeight": "600", "color": "#e5e7eb", "marginBottom": "4px"}),
+                                html.Div("Type a company or symbol, pick from live suggestions.", style={"fontSize": "13px", "color": "#94a3b8"}),
                             ],
                         ),
                         html.Div(
-                            style={
-                                "padding": "20px",
-                                "borderRadius": "12px",
-                                "border": "1px solid rgba(148,163,184,0.2)",
-                                "backgroundColor": "rgba(15,23,42,0.5)",
-                            },
+                            style={"padding": "20px", "borderRadius": "12px", "border": "1px solid rgba(148,163,184,0.2)", "backgroundColor": "rgba(15,23,42,0.5)"},
                             children=[
-                                html.Div("⚖️", style={"fontSize": "24px", "marginBottom": "8px"}),
-                                html.Div("Weighted portfolio", style={"fontWeight": "600", "color": "#e5e7eb", "marginBottom": "4px"}),
-                                html.Div("See combined returns with custom weights.", style={"fontSize": "13px", "color": "#94a3b8"}),
+                                html.Div("🕯️", style={"fontSize": "24px", "marginBottom": "8px"}),
+                                html.Div("Candlestick drill-down", style={"fontWeight": "600", "color": "#e5e7eb", "marginBottom": "4px"}),
+                                html.Div("Historical tab shows real OHLC candles.", style={"fontSize": "13px", "color": "#94a3b8"}),
                             ],
                         ),
                         html.Div(
-                            style={
-                                "padding": "20px",
-                                "borderRadius": "12px",
-                                "border": "1px solid rgba(148,163,184,0.2)",
-                                "backgroundColor": "rgba(15,23,42,0.5)",
-                            },
+                            style={"padding": "20px", "borderRadius": "12px", "border": "1px solid rgba(148,163,184,0.2)", "backgroundColor": "rgba(15,23,42,0.5)"},
                             children=[
-                                html.Div("📥", style={"fontSize": "24px", "marginBottom": "8px"}),
-                                html.Div("Export CSV", style={"fontWeight": "600", "color": "#e5e7eb", "marginBottom": "4px"}),
-                                html.Div("Download chart data for any view.", style={"fontSize": "13px", "color": "#94a3b8"}),
+                                html.Div("⚡", style={"fontSize": "24px", "marginBottom": "8px"}),
+                                html.Div("Instant view switching", style={"fontWeight": "600", "color": "#e5e7eb", "marginBottom": "4px"}),
+                                html.Div("Data loads once and is cached client-side.", style={"fontSize": "13px", "color": "#94a3b8"}),
                             ],
                         ),
                     ],
                 ),
-                html.Div(
-                    "© Jackie Chen",
-                    style={
-                        "marginTop": "56px",
-                        "fontSize": "12px",
-                        "color": "#64748b",
-                    },
-                ),
+                html.Div("© Jackie Chen", style={"marginTop": "56px", "fontSize": "12px", "color": "#64748b"}),
             ],
         ),
     ],
 )
 
-# ---------------- ANALYZER PAGE LAYOUT ----------------
+# ================================================================
+# ANALYZER PAGE LAYOUT
+# ================================================================
+TIMELINE_OPTIONS = [
+    ("1D", "1d"), ("5D", "5d"), ("1M", "1mo"),
+    ("6M", "6mo"), ("1Y", "1y"), ("MAX", "max"),
+]
+
 analyzer_layout = html.Div(
+    className="analyzer-shell",
     style={
         "background": "linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #020617 100%)",
-        "color": "#e5e7eb",
-        "minHeight": "100vh",
-        "padding": "20px 0",
+        "color": "#e5e7eb", "minHeight": "100vh", "padding": "16px 0",
         "fontFamily": "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
     },
     children=[
-        dcc.Store(id="ticker-store", data=["SPY", "AAPL", "AMZN", "META"]),
+        dcc.Store(id="ticker-store", data=list(DEFAULT_TICKERS)),
+        dcc.Store(id="timeline-store", data="1mo"),
+        dcc.Store(id="raw-data-store"),
         dcc.Download(id="download-csv"),
 
         html.Div(
+            className="analyzer-card",
             style={
-                "maxWidth": "1200px",
-                "margin": "0 auto",
-                "backgroundColor": "rgba(15,23,42,0.9)",
-                "borderRadius": "16px",
-                "boxShadow": "0 20px 40px rgba(0,0,0,0.5)",
-                "border": "1px solid rgba(148,163,184,0.3)",
-                "overflow": "hidden",
+                "maxWidth": "1200px", "margin": "0 auto", "backgroundColor": "rgba(15,23,42,0.9)",
+                "borderRadius": "16px", "boxShadow": "0 20px 40px rgba(0,0,0,0.5)",
+                "border": "1px solid rgba(148,163,184,0.3)", "overflow": "hidden",
             },
             children=[
                 # Top bar
                 html.Div(
                     [
-                        dcc.Link(
-                            "← Home",
-                            href="/",
-                            style={
-                                "color": "#94a3b8",
-                                "textDecoration": "none",
-                                "fontSize": "14px",
-                                "marginRight": "16px",
-                            },
-                        ),
-                        html.H1(
-                            "📈 Live Portfolio Analyzer",
-                            style={
-                                "margin": "0",
-                                "flex": "1",
-                                "fontSize": "28px",
-                                "fontWeight": "700",
-                                "color": "#e5e7eb",
-                            },
-                        ),
+                        dcc.Link("← Home", href="/", style={"color": "#94a3b8", "textDecoration": "none", "fontSize": "14px", "marginRight": "16px"}),
+                        html.H1("📈 Live Portfolio Analyzer", style={"margin": "0", "flex": "1", "fontSize": "22px", "fontWeight": "700", "color": "#e5e7eb"}),
+                        html.Div(id="last-updated-label", className="last-updated", children=""),
                     ],
                     style={
-                        "display": "flex",
-                        "justifyContent": "space-between",
-                        "alignItems": "center",
-                        "padding": "14px 24px",
-                        "background": "linear-gradient(90deg,#0f172a,#1d4ed8)",
-                        "borderBottom": "1px solid rgba(148,163,184,0.4)",
+                        "display": "flex", "justifyContent": "space-between", "alignItems": "center",
+                        "padding": "14px 20px", "background": "linear-gradient(90deg,#0f172a,#1d4ed8)",
+                        "borderBottom": "1px solid rgba(148,163,184,0.4)", "flexWrap": "wrap", "gap": "8px",
                     },
                 ),
 
-                # Main layout (chart + sidebar) similar to TradingView
                 html.Div(
-                    style={
-                        "padding": "18px 24px 22px",
-                        "backgroundColor": "#020617",
-                    },
+                    className="main-row",
+                    style={"padding": "16px 20px 20px", "backgroundColor": "#020617"},
                     children=[
                         html.Div(
-                            style={
-                                "display": "flex",
-                                "gap": "16px",
-                            },
+                            className="main-row-inner",
                             children=[
-                                # Left: controls + chart
+                                # ---- LEFT: controls + chart ----
                                 html.Div(
-                                    style={
-                                        "flex": "3",
-                                        "paddingRight": "12px",
-                                        "borderRight": "1px solid rgba(31,41,55,0.8)",
-                                    },
+                                    className="chart-col",
                                     children=[
-                                        # Ticker selector + timeline + focus/weights
+                                        # Ticker search + chips
                                         html.Div(
-                                            style={
-                                                "display": "flex",
-                                                "flexWrap": "wrap",
-                                                "gap": "16px",
-                                                "marginBottom": "16px",
-                                            },
+                                            className="ticker-search-block",
+                                            children=[
+                                                html.Label("Add a ticker:", className="field-label"),
+                                                html.Div(
+                                                    className="search-wrap",
+                                                    children=[
+                                                        dcc.Input(
+                                                            id="ticker-search-input",
+                                                            type="text",
+                                                            placeholder="Search company or symbol (e.g. Apple, AAPL)…",
+                                                            autoComplete="off",
+                                                            className="search-input",
+                                                        ),
+                                                        html.Div(id="ticker-suggestions", className="suggestions-panel"),
+                                                    ],
+                                                ),
+                                                html.Div(id="ticker-chips", className="ticker-chips"),
+                                            ],
+                                        ),
+
+                                        # Timeline segmented control + focus/weights
+                                        html.Div(
+                                            className="controls-row",
                                             children=[
                                                 html.Div(
-                                                    style={"flex": "1 1 320px"},
+                                                    className="timeline-block",
                                                     children=[
-                                                        html.Label(
-                                                            "Select Tickers (comma separated):",
-                                                            style={
-                                                                "display": "block",
-                                                                "marginBottom": "6px",
-                                                                "fontSize": "13px",
-                                                                "fontWeight": "600",
-                                                                "color": "#9ca3af",
-                                                            },
-                                                        ),
+                                                        html.Label("Timeline:", className="field-label"),
                                                         html.Div(
-                                                            style={
-                                                                "display": "flex",
-                                                                "gap": "8px",
-                                                            },
+                                                            id="timeline-tabs",
+                                                            className="segment-control",
                                                             children=[
-                                                                dcc.Input(
-                                                                    id="ticker-input",
-                                                                    type="text",
-                                                                    placeholder="e.g. SPY, AAPL, MSFT",
-                                                                    style={
-                                                                        "flex": "1",
-                                                                        "padding": "8px 10px",
-                                                                        "borderRadius": "999px",
-                                                                        "border": "1px solid rgba(148,163,184,0.6)",
-                                                                        "backgroundColor": "#020617",
-                                                                        "color": "#e5e7eb",
-                                                                    },
-                                                                ),
                                                                 html.Button(
-                                                                    "Update",
-                                                                    id="update-tickers-btn",
+                                                                    lbl,
+                                                                    id={"type": "timeline-btn", "value": val},
                                                                     n_clicks=0,
-                                                                    style={
-                                                                        "padding": "8px 16px",
-                                                                        "borderRadius": "999px",
-                                                                        "border": "none",
-                                                                        "cursor": "pointer",
-                                                                        "background": "linear-gradient(135deg,#22c55e,#16a34a)",
-                                                                        "color": "#0f172a",
-                                                                        "fontWeight": "600",
-                                                                    },
-                                                                ),
+                                                                    className="segment-btn active" if val == "1mo" else "segment-btn",
+                                                                )
+                                                                for lbl, val in TIMELINE_OPTIONS
                                                             ],
-                                                        ),
-                                                        html.Div(
-                                                            id="current-tickers",
-                                                            style={
-                                                                "marginTop": "6px",
-                                                                "fontSize": "12px",
-                                                                "color": "#9ca3af",
-                                                            },
-                                                            children="Current tickers: SPY, AAPL, AMZN, META",
                                                         ),
                                                     ],
                                                 ),
                                                 html.Div(
-                                                    style={"flex": "0 0 220px"},
+                                                    className="focus-weights-block",
                                                     children=[
-                                                        html.Label(
-                                                            "Select Timeline:",
-                                                            style={
-                                                                "display": "block",
-                                                                "marginBottom": "6px",
-                                                                "fontSize": "13px",
-                                                                "fontWeight": "600",
-                                                                "color": "#9ca3af",
-                                                            },
-                                                        ),
+                                                        html.Label("Focus line:", className="field-label"),
                                                         dcc.Dropdown(
-                                                            id="timeline-dropdown",
-                                                            options=[
-                                                                {"label": "1 Day", "value": "1d"},
-                                                                {"label": "5 Days", "value": "5d"},
-                                                                {"label": "1 Month", "value": "1mo"},
-                                                                {"label": "6 Months", "value": "6mo"},
-                                                                {"label": "1 Year", "value": "1y"},
-                                                                {"label": "Max", "value": "max"},
-                                                            ],
-                                                            value="1mo",
-                                                            clearable=False,
-                                                            style={
-                                                                "width": "100%",
-                                                                "borderRadius": "999px",
-                                                                "backgroundColor": "#020617",
-                                                                "color": "#e5e7eb",
-                                                            },
+                                                            id="focus-ticker-dropdown", options=[], value=None, clearable=False,
+                                                            className="dark-dropdown",
                                                         ),
-                                                    ],
-                                                ),
-                                                html.Div(
-                                                    style={"flex": "0 0 220px"},
-                                                    children=[
-                                                        html.Label(
-                                                            "Focus line (highlight):",
-                                                            style={
-                                                                "display": "block",
-                                                                "marginBottom": "6px",
-                                                                "fontSize": "13px",
-                                                                "fontWeight": "600",
-                                                                "color": "#9ca3af",
-                                                            },
-                                                        ),
-                                                        dcc.Dropdown(
-                                                            id="focus-ticker-dropdown",
-                                                            options=[],  # filled by callback
-                                                            value=None,
-                                                            clearable=False,
-                                                            style={
-                                                                "width": "100%",
-                                                                "borderRadius": "999px",
-                                                                "backgroundColor": "#020617",
-                                                                "color": "#e5e7eb",
-                                                            },
-                                                        ),
-                                                        html.Label(
-                                                            "Weights (same order, optional):",
-                                                            style={
-                                                                "display": "block",
-                                                                "marginTop": "10px",
-                                                                "marginBottom": "4px",
-                                                                "fontSize": "12px",
-                                                                "fontWeight": "500",
-                                                                "color": "#6b7280",
-                                                            },
-                                                        ),
-                                                        dcc.Input(
-                                                            id="weights-input",
-                                                            type="text",
-                                                            placeholder="e.g. 0.4, 0.3, 0.3",
-                                                            style={
-                                                                "width": "100%",
-                                                                "padding": "6px 10px",
-                                                                "borderRadius": "999px",
-                                                                "border": "1px solid rgba(148,163,184,0.6)",
-                                                                "backgroundColor": "#020617",
-                                                                "color": "#e5e7eb",
-                                                                "fontSize": "12px",
-                                                            },
-                                                        ),
+                                                        html.Label("Weights (same order, optional):", className="field-label small"),
+                                                        dcc.Input(id="weights-input", type="text", placeholder="e.g. 0.4, 0.3, 0.3", className="weights-input"),
                                                     ],
                                                 ),
                                             ],
                                         ),
 
-                                        # View tabs (like chart modes)
+                                        # View tabs
                                         dcc.Tabs(
-                                            id="view-tabs",
-                                            value="percent",
-                                            colors={
-                                                "border": "#1f2937",
-                                                "primary": "#22c55e",
-                                                "background": "#020617",
-                                            },
-                                            style={"marginBottom": "12px"},
+                                            id="view-tabs", value="percent",
+                                            colors={"border": "#1f2937", "primary": "#22c55e", "background": "#020617"},
+                                            className="view-tabs",
                                             children=[
                                                 dcc.Tab(label="Percent Change (Live)", value="percent"),
                                                 dcc.Tab(label="Relative to SPY", value="relative"),
                                                 dcc.Tab(label="Absolute Price", value="absolute"),
-                                                dcc.Tab(label="Historical", value="historical"),
+                                                dcc.Tab(label="Historical (Candles)", value="historical"),
                                             ],
                                         ),
 
-                                        # Download CSV button
+                                        # Log scale toggle + CSV button
                                         html.Div(
-                                            style={"marginBottom": "12px"},
+                                            className="chart-toolbar",
                                             children=[
-                                                html.Button(
-                                                    "Download CSV",
-                                                    id="download-csv-btn",
-                                                    n_clicks=0,
-                                                    style={
-                                                        "padding": "8px 16px",
-                                                        "borderRadius": "8px",
-                                                        "border": "1px solid rgba(34,197,94,0.6)",
-                                                        "backgroundColor": "transparent",
-                                                        "color": "#22c55e",
-                                                        "cursor": "pointer",
-                                                        "fontSize": "13px",
-                                                        "fontWeight": "500",
-                                                    },
+                                                dcc.Checklist(
+                                                    id="log-scale-toggle",
+                                                    options=[{"label": " Log scale", "value": "log"}],
+                                                    value=[],
+                                                    className="log-toggle",
                                                 ),
+                                                html.Button("Download CSV", id="download-csv-btn", n_clicks=0, className="csv-btn"),
                                             ],
                                         ),
 
-                                        # Main chart
-                                        dcc.Graph(
-                                            id="live-graph",
-                                            style={
-                                                "height": "700px",
-                                                "backgroundColor": "#020617",
-                                            },
+                                        dcc.Loading(
+                                            type="dot", color="#22c55e",
+                                            children=dcc.Graph(
+                                                id="live-graph",
+                                                className="live-graph",
+                                                config={"responsive": True, "displaylogo": False, "scrollZoom": False},
+                                            ),
                                         ),
-                                        dcc.Interval(
-                                            id="interval-component",
-                                            interval=120 * 1000,
-                                            n_intervals=0,
-                                        ),
+                                        dcc.Interval(id="interval-component", interval=120 * 1000, n_intervals=0),
                                     ],
                                 ),
 
-                                # Right: watchlist-style sidebar
+                                # ---- RIGHT: watchlist ----
                                 html.Div(
-                                    style={
-                                        "flex": "1",
-                                        "paddingLeft": "4px",
-                                    },
+                                    className="sidebar-col",
                                     children=[
                                         html.Div(
-                                            style={
-                                                "backgroundColor": "#020617",
-                                                "borderRadius": "12px",
-                                                "border": "1px solid rgba(31,41,55,0.9)",
-                                                "padding": "10px 12px",
-                                            },
+                                            className="watchlist-box",
                                             children=[
-                                                html.Div(
-                                                    "Watchlist",
-                                                    style={
-                                                        "fontSize": "13px",
-                                                        "fontWeight": "600",
-                                                        "marginBottom": "6px",
-                                                        "color": "#e5e7eb",
-                                                    },
-                                                ),
-                                                html.Div(
-                                                    id="watchlist-panel",
-                                                    style={
-                                                        "fontSize": "12px",
-                                                        "color": "#9ca3af",
-                                                    },
-                                                    children="Add tickers to populate your watchlist.",
-                                                ),
+                                                html.Div("Watchlist", className="watchlist-title"),
+                                                html.Div(id="watchlist-panel", className="watchlist-panel", children="Add tickers to populate your watchlist."),
                                             ],
                                         ),
                                     ],
@@ -495,17 +273,7 @@ analyzer_layout = html.Div(
                     ],
                 ),
 
-                html.Div(
-                    "© Jackie Chen",
-                    style={
-                        "textAlign": "center",
-                        "color": "#6b7280",
-                        "padding": "10px 0 14px",
-                        "fontSize": "12px",
-                        "backgroundColor": "#020617",
-                        "borderTop": "1px solid rgba(31,41,55,0.8)",
-                    },
-                ),
+                html.Div("© Jackie Chen", style={"textAlign": "center", "color": "#6b7280", "padding": "10px 0 14px", "fontSize": "12px", "backgroundColor": "#020617", "borderTop": "1px solid rgba(31,41,55,0.8)"}),
             ],
         ),
     ],
@@ -513,144 +281,280 @@ analyzer_layout = html.Div(
 
 # ---------------- MAIN APP (ROUTER) ----------------
 app.layout = html.Div(
-    [
-        dcc.Location(id="url", refresh=False),
-        html.Div(id="page-content"),
-    ],
+    [dcc.Location(id="url", refresh=False), html.Div(id="page-content")],
     style={"minHeight": "100vh"},
 )
 
 
-@app.callback(
-    Output("page-content", "children"),
-    Input("url", "pathname"),
-)
+@app.callback(Output("page-content", "children"), Input("url", "pathname"))
 def display_page(pathname):
-    if pathname in (None, "/", "/home"):
-        return home_layout
     if pathname == "/analyzer":
         return analyzer_layout
     return home_layout
 
 
-# ---------------- CALLBACKS ----------------
+# ================================================================
+# TICKER SEARCH (Yahoo Finance symbol lookup, used for autocomplete)
+# ================================================================
+def search_symbols(query):
+    """Look up matching tickers/companies. Powers the autocomplete dropdown."""
+    query = (query or "").strip()
+    if len(query) < 1:
+        return []
+    try:
+        resp = requests.get(
+            "https://query2.finance.yahoo.com/v1/finance/search",
+            params={"q": query, "quotesCount": 6, "newsCount": 0},
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+            timeout=4,
+        )
+        resp.raise_for_status()
+        quotes = resp.json().get("quotes", [])
+        results = []
+        for q in quotes:
+            symbol = q.get("symbol")
+            if not symbol:
+                continue
+            name = q.get("shortname") or q.get("longname") or ""
+            exch = q.get("exchDisp", "")
+            results.append({"symbol": symbol, "name": name, "exch": exch})
+        return results
+    except Exception:
+        return []
+
+
+@app.callback(Output("ticker-suggestions", "children"), Input("ticker-search-input", "value"))
+def show_suggestions(query):
+    if not query or len(query.strip()) < 1:
+        return []
+    results = search_symbols(query)
+    if not results:
+        return [html.Div("No matches", className="suggestion-empty")]
+    items = []
+    for r in results:
+        items.append(
+            html.Div(
+                [
+                    html.Span(r["symbol"], className="suggestion-symbol"),
+                    html.Span(f'{r["name"]} · {r["exch"]}' if r["name"] else r["exch"], className="suggestion-name"),
+                ],
+                id={"type": "suggestion-item", "symbol": r["symbol"]},
+                n_clicks=0,
+                className="suggestion-row",
+            )
+        )
+    return items
+
+
 @app.callback(
-    Output("ticker-store", "data"),
-    Output("current-tickers", "children"),
-    Output("watchlist-panel", "children"),
-    Input("update-tickers-btn", "n_clicks"),
-    State("ticker-input", "value"),
+    Output("ticker-store", "data", allow_duplicate=True),
+    Output("ticker-search-input", "value"),
+    Output("ticker-suggestions", "children", allow_duplicate=True),
+    Input({"type": "suggestion-item", "symbol": ALL}, "n_clicks"),
     State("ticker-store", "data"),
     prevent_initial_call=True,
 )
-def update_tickers(n_clicks, raw_value, current_tickers):
-    if not current_tickers:
-        current_tickers = ["SPY", "AAPL", "AMZN", "META"]
+def add_ticker_from_suggestion(n_clicks_list, current_tickers):
+    triggered = ctx.triggered_id
+    if not triggered or not any(n_clicks_list or []):
+        return dash.no_update, dash.no_update, dash.no_update
+    symbol = triggered["symbol"]
+    tickers = list(current_tickers or [])
+    if symbol not in tickers:
+        tickers.append(symbol)
+    return tickers, "", []
 
-    if not raw_value:
-        tickers = current_tickers
-    else:
-        tickers = [t.strip().upper() for t in raw_value.split(",") if t.strip()]
-        if not tickers:
-            tickers = current_tickers
 
-    label = f"Current tickers: {', '.join(tickers)}"
+@app.callback(
+    Output("ticker-store", "data", allow_duplicate=True),
+    Input({"type": "remove-ticker", "symbol": ALL}, "n_clicks"),
+    State("ticker-store", "data"),
+    prevent_initial_call=True,
+)
+def remove_ticker(n_clicks_list, current_tickers):
+    triggered = ctx.triggered_id
+    if not triggered or not any(n_clicks_list or []):
+        return dash.no_update
+    symbol = triggered["symbol"]
+    return [t for t in (current_tickers or []) if t != symbol]
 
-    watchlist_children = [
+
+@app.callback(Output("ticker-chips", "children"), Input("ticker-store", "data"))
+def render_chips(tickers):
+    tickers = tickers or []
+    if not tickers:
+        return html.Div("No tickers selected — search above to add one.", className="chip-empty")
+    return [
         html.Div(
-            t,
-            style={
-                "display": "flex",
-                "justifyContent": "space-between",
-                "padding": "4px 2px",
-                "borderBottom": "1px solid rgba(31,41,55,0.6)" if i < len(tickers) - 1 else "none",
-                "fontSize": "12px",
-            },
+            [html.Span(t), html.Button("×", id={"type": "remove-ticker", "symbol": t}, n_clicks=0, className="chip-remove")],
+            className="ticker-chip",
         )
-        for i, t in enumerate(tickers)
+        for t in tickers
     ]
 
-    return tickers, label, watchlist_children
 
-
-@app.callback(
-    Output("focus-ticker-dropdown", "options"),
-    Output("focus-ticker-dropdown", "value"),
-    Input("ticker-store", "data"),
-)
+@app.callback(Output("focus-ticker-dropdown", "options"), Output("focus-ticker-dropdown", "value"), Input("ticker-store", "data"))
 def sync_focus_dropdown(tickers):
-    if not tickers:
-        tickers = ["SPY", "AAPL", "AMZN", "META"]
-    options = [{"label": t, "value": t} for t in tickers]
-    return options, tickers[0]
+    tickers = tickers or DEFAULT_TICKERS
+    return [{"label": t, "value": t} for t in tickers], tickers[0]
 
 
-# Update graph
+# ================================================================
+# TIMELINE SEGMENTED CONTROL
+# ================================================================
 @app.callback(
-    Output("live-graph", "figure"),
-    Input("interval-component", "n_intervals"),
-    Input("view-tabs", "value"),
-    Input("timeline-dropdown", "value"),
-    Input("ticker-store", "data"),
-    Input("focus-ticker-dropdown", "value"),
-    Input("weights-input", "value"),
+    Output("timeline-store", "data"),
+    Output({"type": "timeline-btn", "value": ALL}, "className"),
+    Input({"type": "timeline-btn", "value": ALL}, "n_clicks"),
+    State({"type": "timeline-btn", "value": ALL}, "id"),
+    State("timeline-store", "data"),
 )
-def update_graph(n_intervals, view, timeline, tickers, focus_ticker, weights_value):
-    if not tickers:
-        tickers = ["SPY", "AAPL", "AMZN", "META"]
+def set_timeline(n_clicks_list, ids, current):
+    triggered = ctx.triggered_id
+    selected = triggered["value"] if triggered else (current or "1mo")
+    classes = ["segment-btn active" if i["value"] == selected else "segment-btn" for i in ids]
+    return selected, classes
 
-    # Ensure SPY is available for relative view
-    download_tickers = list(dict.fromkeys(tickers))  # unique, preserve order
-    add_spy = view == "relative" and "SPY" not in download_tickers
-    if add_spy:
+
+# ================================================================
+# DATA FETCH — runs only when tickers/timeline change (or on the
+# 2-minute auto-refresh). Populates raw-data-store. View switches
+# read from this cache instead of re-downloading, so they're instant.
+# ================================================================
+@app.callback(
+    Output("raw-data-store", "data"),
+    Output("last-updated-label", "children"),
+    Input("ticker-store", "data"),
+    Input("timeline-store", "data"),
+    Input("interval-component", "n_intervals"),
+)
+def fetch_raw_data(tickers, timeline, n_intervals):
+    tickers = tickers or DEFAULT_TICKERS
+    timeline = timeline or "1mo"
+    download_tickers = list(dict.fromkeys(tickers))
+    if "SPY" not in download_tickers:
         download_tickers.append("SPY")
 
-    if timeline in ["1d", "5d"]:
+    if timeline in ("1d", "5d"):
         interval = "5m"
-    elif timeline in ["1mo", "6mo"]:
+    elif timeline in ("1mo", "6mo"):
         interval = "1d"
     else:
         interval = "1wk"
 
-    data = yf.download(download_tickers, period=timeline, interval=interval)["Close"]
+    try:
+        raw = yf.download(download_tickers, period=timeline, interval=interval, group_by="ticker", auto_adjust=False, progress=False)
+    except Exception:
+        return {}, "Data unavailable"
 
-    # Handle single-ticker case where yfinance returns a Series
-    if isinstance(data, pd.Series):
-        data = data.to_frame()
+    is_multi = isinstance(raw.columns, pd.MultiIndex)
+    result = {}
+    for t in download_tickers:
+        try:
+            sub = raw[t] if is_multi else raw
+            sub = sub.dropna(how="all")
+            if sub.empty or "Close" not in sub.columns:
+                continue
+            result[t] = {
+                "dates": [d.isoformat() for d in sub.index],
+                "open": sub["Open"].round(4).tolist(),
+                "high": sub["High"].round(4).tolist(),
+                "low": sub["Low"].round(4).tolist(),
+                "close": sub["Close"].round(4).tolist(),
+            }
+        except Exception:
+            continue
 
-    # Drop rows that are all NaN
-    data = data.dropna(how="all")
+    import datetime
+    stamp = datetime.datetime.now().strftime("%-I:%M:%S %p")
+    return result, f"Updated {stamp}"
 
-    if data.empty or len(data) == 0:
-        layout = go.Layout(
-            title="No data available — check tickers and timeline",
-            plot_bgcolor="#020617",
-            paper_bgcolor="#020617",
-            font={"color": "#e5e7eb"},
+
+def _close_df(raw_data, tickers):
+    """Rebuild a close-price DataFrame from the cached raw-data-store payload."""
+    series = {}
+    for t in tickers:
+        d = raw_data.get(t)
+        if not d:
+            continue
+        idx = pd.to_datetime(d["dates"])
+        series[t] = pd.Series(d["close"], index=idx)
+    if not series:
+        return pd.DataFrame()
+    df = pd.concat(series, axis=1)
+    df = df.dropna(how="all")
+    return df
+
+
+def _empty_figure(message):
+    layout = go.Layout(
+        title=message, plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
+    )
+    return {"data": [], "layout": layout}
+
+
+# ================================================================
+# RENDER — pure transform of cached data. No network calls, so
+# switching between Percent / Relative / Absolute / Historical is
+# instant once the data has loaded once.
+# ================================================================
+@app.callback(
+    Output("live-graph", "figure"),
+    Input("raw-data-store", "data"),
+    Input("view-tabs", "value"),
+    Input("focus-ticker-dropdown", "value"),
+    Input("weights-input", "value"),
+    Input("log-scale-toggle", "value"),
+    State("ticker-store", "data"),
+    State("timeline-store", "data"),
+)
+def render_graph(raw_data, view, focus_ticker, weights_value, log_scale_value, tickers, timeline):
+    tickers = tickers or DEFAULT_TICKERS
+    log_scale = "log" in (log_scale_value or [])
+    if not raw_data:
+        return _empty_figure("Loading data…")
+
+    focus = focus_ticker if focus_ticker in raw_data else next((t for t in tickers if t in raw_data), None)
+
+    # ---- Candlestick view ----
+    if view == "historical":
+        if not focus:
+            return _empty_figure("No data available — check tickers and timeline")
+        d = raw_data[focus]
+        trace = go.Candlestick(
+            x=d["dates"], open=d["open"], high=d["high"], low=d["low"], close=d["close"],
+            increasing_line_color="#22c55e", decreasing_line_color="#ef4444", name=focus,
         )
-        return {"data": [], "layout": layout}
+        layout = go.Layout(
+            title=f"{focus} — Historical ({timeline})",
+            plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
+            yaxis={"title": "Price (USD)", "type": "log" if log_scale else "linear"},
+            xaxis={"gridcolor": "#1f2933", "rangeslider": {"visible": False}},
+            hovermode="x unified",
+            hoverlabel=dict(bgcolor="#1e293b", font_size=12, font_color="#e5e7eb"),
+        )
+        return {"data": [trace], "layout": layout}
+
+    # ---- Line views: percent / relative / absolute ----
+    needed = list(dict.fromkeys(tickers + (["SPY"] if view == "relative" else [])))
+    data = _close_df(raw_data, needed)
+    if data.empty:
+        return _empty_figure("No data available — check tickers and timeline")
 
     if view == "percent":
         data = (data / data.iloc[0] - 1) * 100
-        yaxis_title = "Change (%)"
-        is_pct = True
+        yaxis_title, is_pct = "Change (%)", True
     elif view == "relative":
         data = (data / data.iloc[0] - 1) * 100
-        base = data["SPY"]
+        base = data["SPY"] if "SPY" in data.columns else 0
         data = data[[t for t in tickers if t in data.columns]]
         data = data.subtract(base, axis=0)
-        yaxis_title = "Relative Change vs SPY (%)"
-        is_pct = True
-    elif view == "absolute":
-        yaxis_title = "Price (USD)"
-        is_pct = False
-    else:
-        data = (data / data.iloc[0] - 1) * 100
-        yaxis_title = "Change (%)"
-        is_pct = True
+        yaxis_title, is_pct = "Relative Change vs SPY (%)", True
+    else:  # absolute
+        yaxis_title, is_pct = "Price (USD)", False
 
-    # Compute portfolio series from weights (if provided), using current columns
     cols = list(data.columns)
+    portfolio_series = None
     if cols:
         try:
             if weights_value:
@@ -663,97 +567,107 @@ def update_graph(n_intervals, view, timeline, tickers, focus_ticker, weights_val
             w = pd.Series(weights, index=cols)
             w = w / w.sum()
         except Exception:
-            # Fallback to equal weights
             w = pd.Series(1.0, index=cols) / len(cols)
-
         portfolio_series = (data[cols] * w).sum(axis=1)
-    else:
-        portfolio_series = None
 
-    # Focus line: standout color; others: shades of same color
-    focus = focus_ticker if focus_ticker in data.columns else list(data.columns)[0]
-    focus_color = "#22c55e"  # bright green
+    focus_col = focus if focus in data.columns else (cols[0] if cols else None)
+    focus_color = "#22c55e"
     shade_colors = ["#86efac", "#4ade80", "#22d3ee", "#a78bfa", "#f472b6", "#fbbf24", "#94a3b8"]
-
-    if is_pct:
-        hovertemplate = "%{x|%b %d, %Y}<br>%{fullData.name}: %{y:.2f}%<extra></extra>"
-    else:
-        hovertemplate = "%{x|%b %d, %Y}<br>%{fullData.name}: $%{y:.2f}<extra></extra>"
+    hovertemplate = "%{x|%b %d, %Y}<br>%{fullData.name}: %{y:.2f}%<extra></extra>" if is_pct else "%{x|%b %d, %Y}<br>%{fullData.name}: $%{y:.2f}<extra></extra>"
 
     traces = []
     for i, t in enumerate(data.columns):
-        is_focus = t == focus
+        is_focus = t == focus_col
         color = focus_color if is_focus else shade_colors[i % len(shade_colors)]
-        traces.append(
-            go.Scatter(
-                x=data.index,
-                y=data[t],
-                mode="lines",
-                name=t,
-                line=dict(color=color, width=4 if is_focus else 1.5),
-                opacity=1.0 if is_focus else 0.35,
-                hovertemplate=hovertemplate,
-            )
-        )
+        traces.append(go.Scatter(
+            x=data.index, y=data[t], mode="lines", name=t,
+            line=dict(color=color, width=4 if is_focus else 1.5),
+            opacity=1.0 if is_focus else 0.35, hovertemplate=hovertemplate,
+        ))
 
-    # Add portfolio trace if we have it
     if portfolio_series is not None:
-        traces.append(
-            go.Scatter(
-                x=portfolio_series.index,
-                y=portfolio_series,
-                mode="lines",
-                name="Portfolio",
-                line=dict(color="#f97316", width=3, dash="solid"),
-                hovertemplate=hovertemplate,
-            )
-        )
+        traces.append(go.Scatter(
+            x=portfolio_series.index, y=portfolio_series, mode="lines", name="Portfolio",
+            line=dict(color="#f97316", width=3), hovertemplate=hovertemplate,
+        ))
 
     layout = go.Layout(
         title=f"Portfolio Performance ({view}, {timeline})",
-        plot_bgcolor="#020617",
-        paper_bgcolor="#020617",
-        font={"color": "#e5e7eb"},
-        yaxis={"title": yaxis_title},
+        plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
+        yaxis={"title": yaxis_title, "type": "log" if (log_scale and view == "absolute") else "linear"},
         xaxis={"gridcolor": "#1f2933", "zerolinecolor": "#1f2933"},
         hovermode="x unified",
-        hoverlabel=dict(
-            bgcolor="#1e293b",
-            font_size=12,
-            font_color="#e5e7eb",
-        ),
+        hoverlabel=dict(bgcolor="#1e293b", font_size=12, font_color="#e5e7eb"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
     )
     return {"data": traces, "layout": layout}
 
 
+@app.callback(Output("watchlist-panel", "children"), Input("raw-data-store", "data"), Input("ticker-store", "data"))
+def render_watchlist(raw_data, tickers):
+    tickers = tickers or []
+    if not raw_data or not tickers:
+        return html.Div("Add tickers to populate your watchlist.", className="chip-empty")
+    rows = []
+    for t in tickers:
+        d = raw_data.get(t)
+        if not d or not d.get("close"):
+            rows.append(html.Div([html.Span(t, className="wl-symbol"), html.Span("—", className="wl-price")], className="wl-row"))
+            continue
+        closes = d["close"]
+        last = closes[-1]
+        prev = closes[-2] if len(closes) > 1 else last
+        pct = ((last - prev) / prev * 100) if prev else 0
+        color = "#22c55e" if pct >= 0 else "#ef4444"
+        arrow = "▲" if pct >= 0 else "▼"
+        rows.append(html.Div(
+            [
+                html.Span(t, className="wl-symbol"),
+                html.Span(f"${last:,.2f}", className="wl-price"),
+                html.Span(f"{arrow} {abs(pct):.2f}%", style={"color": color, "fontSize": "11px"}),
+            ],
+            className="wl-row",
+        ))
+    return rows
+
+
+# ================================================================
+# CSV EXPORT
+# ================================================================
 def _build_export_df(tickers, view, timeline, weights_value):
-    """Build the same dataframe we show on the chart, for CSV export. Always uses daily (trading-day) data."""
     if not tickers:
-        tickers = ["SPY", "AAPL", "AMZN", "META"]
+        tickers = DEFAULT_TICKERS
     download_tickers = list(dict.fromkeys(tickers))
     add_spy = view == "relative" and "SPY" not in download_tickers
     if add_spy:
         download_tickers.append("SPY")
 
-    # Export by trading day: always use daily interval (1d) for CSV
-    data = yf.download(download_tickers, period=timeline, interval="1d")["Close"]
+    if view == "historical":
+        focus = tickers[0]
+        data = yf.download([focus], period=timeline, interval="1d", progress=False)
+        if isinstance(data.columns, pd.MultiIndex):
+            data.columns = data.columns.get_level_values(0)
+        data = data.dropna(how="all")
+        if data.empty:
+            return None
+        data.index.name = "Date"
+        return data[["Open", "High", "Low", "Close", "Volume"]]
+
+    data = yf.download(download_tickers, period=timeline, interval="1d", progress=False)["Close"]
     if isinstance(data, pd.Series):
         data = data.to_frame()
     data = data.dropna(how="all")
-    if data.empty or len(data) == 0:
+    if data.empty:
         return None
 
     if view == "percent":
         data = (data / data.iloc[0] - 1) * 100
     elif view == "relative":
         data = (data / data.iloc[0] - 1) * 100
-        base = data["SPY"]
+        base = data["SPY"] if "SPY" in data.columns else 0
         data = data[[t for t in tickers if t in data.columns]]
         data = data.subtract(base, axis=0)
-    elif view == "absolute":
-        pass
-    else:
-        data = (data / data.iloc[0] - 1) * 100
+    # absolute: leave as-is
 
     cols = list(data.columns)
     if cols:
@@ -763,16 +677,13 @@ def _build_export_df(tickers, view, timeline, weights_value):
                 weights = [float(p) for p in parts]
                 if len(weights) == len(cols) and sum(weights) != 0:
                     w = pd.Series(weights, index=cols) / sum(weights)
-                    data["Portfolio"] = (data[cols] * w).sum(axis=1)
                 else:
-                    w = pd.Series(1.0, index=cols) / len(cols)
-                    data["Portfolio"] = (data[cols] * w).sum(axis=1)
+                    raise ValueError
             else:
-                w = pd.Series(1.0, index=cols) / len(cols)
-                data["Portfolio"] = (data[cols] * w).sum(axis=1)
+                raise ValueError
         except Exception:
             w = pd.Series(1.0, index=cols) / len(cols)
-            data["Portfolio"] = (data[cols] * w).sum(axis=1)
+        data["Portfolio"] = (data[cols] * w).sum(axis=1)
 
     data.index.name = "Date"
     return data
@@ -782,7 +693,7 @@ def _build_export_df(tickers, view, timeline, weights_value):
     Output("download-csv", "data"),
     Input("download-csv-btn", "n_clicks"),
     State("view-tabs", "value"),
-    State("timeline-dropdown", "value"),
+    State("timeline-store", "data"),
     State("ticker-store", "data"),
     State("weights-input", "value"),
     prevent_initial_call=True,
@@ -800,4 +711,3 @@ if __name__ == "__main__":
     debug = os.environ.get("DASH_DEBUG", "false").lower() == "true"
     print(f"App running at http://127.0.0.1:{port}")
     app.run(host="0.0.0.0", port=port, debug=debug)
-
