@@ -1,6 +1,7 @@
 # portfolio_app.py
 import os
 import requests
+import numpy as np
 import yfinance as yf
 import pandas as pd
 import dash
@@ -226,8 +227,11 @@ analyzer_layout = html.Div(
                                                 dcc.Tab(label="Relative to SPY", value="relative"),
                                                 dcc.Tab(label="Absolute Price", value="absolute"),
                                                 dcc.Tab(label="Historical (Candles)", value="historical"),
+                                                dcc.Tab(label="Diversification", value="correlation"),
                                             ],
                                         ),
+
+                                        html.Div(id="diversification-panel", className="diversification-panel", style={"display": "none"}),
 
                                         # Log scale toggle + CSV button
                                         html.Div(
@@ -486,6 +490,72 @@ def _close_df(raw_data, tickers):
     return df
 
 
+def _returns_df(raw_data, tickers):
+    data = _close_df(raw_data, tickers)
+    if data.empty:
+        return pd.DataFrame()
+    return data.pct_change().dropna(how="all")
+
+
+def _parse_weights(weights_value, cols):
+    try:
+        if weights_value:
+            parts = [p.strip() for p in str(weights_value).split(",") if p.strip()]
+            w_vals = [float(p) for p in parts]
+            if len(w_vals) != len(cols) or sum(w_vals) == 0:
+                raise ValueError
+        else:
+            raise ValueError
+        w = pd.Series(w_vals, index=cols)
+        return w / w.sum()
+    except Exception:
+        return pd.Series(1.0, index=cols) / len(cols)
+
+
+def _diversification_stats(raw_data, tickers, weights_value):
+    """Correlation matrix + a diversification ratio (Choueifaty-Coignard):
+    weighted-average volatility divided by actual portfolio volatility.
+    A ratio near 1 means the holdings move together (little diversification
+    benefit); a higher ratio means real diversification is happening."""
+    if not raw_data or not tickers or len(tickers) < 2:
+        return None
+    returns = _returns_df(raw_data, tickers)
+    cols = [c for c in tickers if c in returns.columns]
+    returns = returns[cols].dropna()
+    if len(cols) < 2 or returns.shape[0] < 3:
+        return None
+
+    corr = returns.corr()
+    w = _parse_weights(weights_value, cols)
+
+    vol = returns.std()
+    weighted_avg_vol = float((w * vol).sum())
+    cov = returns.cov()
+    port_var = float(w.values @ cov.values @ w.values.T)
+    port_vol = port_var ** 0.5 if port_var > 0 else 0.0
+    div_ratio = (weighted_avg_vol / port_vol) if port_vol > 0 else 1.0
+
+    n = len(cols)
+    upper = corr.values[np.triu_indices(n, k=1)]
+    avg_corr = float(upper.mean()) if len(upper) else 0.0
+
+    if avg_corr < 0.3:
+        label, color = "Well diversified", "#22c55e"
+    elif avg_corr < 0.6:
+        label, color = "Moderately diversified", "#fbbf24"
+    else:
+        label, color = "Concentrated", "#ef4444"
+
+    return {"corr": corr, "avg_corr": avg_corr, "div_ratio": div_ratio, "label": label, "color": color, "cols": cols}
+
+
+def _stat_card(title, value, color):
+    return html.Div(
+        [html.Div(title, className="stat-title"), html.Div(value, className="stat-value", style={"color": color})],
+        className="stat-card",
+    )
+
+
 def _empty_figure(message):
     layout = go.Layout(
         title=message, plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
@@ -515,6 +585,28 @@ def render_graph(raw_data, view, focus_ticker, weights_value, log_scale_value, t
         return _empty_figure("Loading data…")
 
     focus = focus_ticker if focus_ticker in raw_data else next((t for t in tickers if t in raw_data), None)
+
+    # ---- Diversification / correlation view ----
+    if view == "correlation":
+        stats = _diversification_stats(raw_data, tickers, weights_value)
+        if not stats:
+            return _empty_figure("Add at least 2 tickers with enough history to see correlation")
+        corr = stats["corr"]
+        z = corr.values
+        text = [[f"{v:.2f}" for v in row] for row in z]
+        heat = go.Heatmap(
+            z=z, x=corr.columns.tolist(), y=corr.columns.tolist(),
+            colorscale=[[0.0, "#1d4ed8"], [0.5, "#0f172a"], [1.0, "#ef4444"]],
+            zmin=-1, zmax=1, text=text, texttemplate="%{text}",
+            hovertemplate="%{y} vs %{x}: %{z:.2f}<extra></extra>",
+            colorbar=dict(title="ρ", tickfont={"color": "#e5e7eb"}, titlefont={"color": "#e5e7eb"}),
+        )
+        layout = go.Layout(
+            title=f"Return Correlation Matrix ({timeline})",
+            plot_bgcolor="#020617", paper_bgcolor="#020617", font={"color": "#e5e7eb"},
+            xaxis={"side": "bottom"}, yaxis={"autorange": "reversed"},
+        )
+        return {"data": [heat], "layout": layout}
 
     # ---- Candlestick view ----
     if view == "historical":
@@ -603,6 +695,30 @@ def render_graph(raw_data, view, focus_ticker, weights_value, log_scale_value, t
     return {"data": traces, "layout": layout}
 
 
+@app.callback(Output("diversification-panel", "style"), Input("view-tabs", "value"))
+def toggle_diversification_panel(view):
+    base = {"marginBottom": "10px", "gap": "12px", "flexWrap": "wrap"}
+    base["display"] = "flex" if view == "correlation" else "none"
+    return base
+
+
+@app.callback(
+    Output("diversification-panel", "children"),
+    Input("raw-data-store", "data"),
+    Input("ticker-store", "data"),
+    Input("weights-input", "value"),
+)
+def render_diversification_panel(raw_data, tickers, weights_value):
+    stats = _diversification_stats(raw_data, tickers, weights_value)
+    if not stats:
+        return [html.Div("Add at least 2 tickers with enough history to see diversification stats.", className="chip-empty")]
+    return [
+        _stat_card("Avg. pairwise correlation", f"{stats['avg_corr']:.2f}", stats["color"]),
+        _stat_card("Diversification ratio", f"{stats['div_ratio']:.2f}×", "#38bdf8"),
+        _stat_card("Verdict", stats["label"], stats["color"]),
+    ]
+
+
 @app.callback(Output("watchlist-panel", "children"), Input("raw-data-store", "data"), Input("ticker-store", "data"))
 def render_watchlist(raw_data, tickers):
     tickers = tickers or []
@@ -641,6 +757,19 @@ def _build_export_df(tickers, view, timeline, weights_value):
     add_spy = view == "relative" and "SPY" not in download_tickers
     if add_spy:
         download_tickers.append("SPY")
+
+    if view == "correlation":
+        dl = list(dict.fromkeys(tickers))
+        data = yf.download(dl, period=timeline, interval="1d", progress=False)["Close"]
+        if isinstance(data, pd.Series):
+            data = data.to_frame()
+        data = data.dropna(how="all")
+        returns = data.pct_change().dropna(how="all")
+        if returns.shape[1] < 2:
+            return None
+        corr = returns.corr()
+        corr.index.name = "Ticker"
+        return corr
 
     if view == "historical":
         focus = tickers[0]
